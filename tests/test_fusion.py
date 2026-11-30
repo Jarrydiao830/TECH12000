@@ -178,3 +178,9 @@ def test_points_pooled_over_window():
     assert rf.height == pytest.approx(1.45)
     rf.update(RadarFrame(seq=9, t_pc=1.0, t_wall=1.0, points=[p]))  # 旧帧已出窗
     assert rf.height is None
+
+
+def test_implausible_height_estimate_is_dropped():
+    rf = _radar_features(height_axis="z", height_offset_m=1.45, min_points=1, percentile=1.0, max_height_m=2.2)
+    assert rf.target_from_points([(0.0, 1.5, 2.0, 0.0, 20.0)]) is None     # 估计 3.45 m
+    assert rf.target_from_points([(0.0, 1.5, 0.1, 0.0, 20.0)]).z == pytest.approx(1.55)

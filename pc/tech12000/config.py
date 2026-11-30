@@ -72,6 +72,9 @@ class RadarPointsCfg(_M):
     min_points: int = 3                                    # 参与估计的点（区域内）至少这么多才估计
     percentile: float = 0.9                                # 取高度分位数（抗离群点）
     min_snr_db: Optional[float] = None
+    # 估计高度高于此值视为离群（反射/杂点），整帧不用；null = 不限制。
+    # 2026-11-30 浴室实测：站立时偶有 2.9–3.5 m 的尖峰，随后回落即被当成"高度骤降"。
+    max_height_m: Optional[float] = None
 
     @model_validator(mode="after")
     def _tilt_needs_z(self):

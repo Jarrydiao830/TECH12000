@@ -132,6 +132,8 @@ class RadarFeatures:
             return None
         hs = sorted(q[2] for q in w)
         h = hs[min(len(hs) - 1, int(pc.percentile * (len(hs) - 1) + 0.5))]
+        if pc.max_height_m is not None and h > pc.max_height_m:
+            return None
         xs, ys = sorted(q[0] for q in w), sorted(q[1] for q in w)
         mid = len(w) // 2
         return RadarTarget(x=xs[mid], y=ys[mid], z=h)

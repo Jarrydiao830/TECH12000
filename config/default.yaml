@@ -69,6 +69,7 @@ fusion:
       min_points: 20          # 合并后区域内少于这么多点则不估计
       percentile: 0.9
       min_snr_db: null
+      max_height_m: 2.2       # 估计高度超过此值当离群丢弃（浴室实测有 2.9–3.5 m 尖峰导致误报）
 
 server:
   # 操作员界面：只监听本机回环地址，含使能/复位等控制
