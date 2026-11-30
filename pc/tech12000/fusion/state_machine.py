@@ -4,6 +4,7 @@
   Ready        --手环或雷达任一候选------> Suspected Fall
   Suspected    --两路候选在 coincidence_s 内吻合--> Triggered（锁定，直到人工复位）
   Suspected    --超时无新证据------------> Ready
+  Ready/Suspected --雷达高度从直立降到低位，且手环之后连续静止 still_s 秒--> Triggered（倒地不动，不需要冲击）
   任意(除Triggered) --必需数据源过期/断联--> Fault --恢复并稳定--> Ready
 
 仅手环剧烈运动最多到 Suspected，不会单独触发。
@@ -28,6 +29,18 @@ class FusionStateMachine:
         self.reason = "startup"
         self._last_evidence: Optional[float] = None
         self.trigger_detail: dict = {}
+        self._lying_reset()
+
+    def _lying_reset(self) -> None:
+        self._last_upright_t: Optional[float] = None   # 雷达最后一次看到直立高度的时刻
+        self.lying_since: Optional[float] = None        # 判定"倒下到低位"的时刻；起身后清除
+        self._wrist_last_move_t: Optional[float] = None
+        self._wrist_seen = False
+
+    def wrist_still_s(self, now: float) -> Optional[float]:
+        if not self._wrist_seen:
+            return None
+        return now - self._wrist_last_move_t if self._wrist_last_move_t is not None else None
 
     def reset(self) -> None:
         self.wrist.reset()
@@ -36,12 +49,30 @@ class FusionStateMachine:
         self.reason = "reset"
         self._last_evidence = None
         self.trigger_detail = {}
+        self._lying_reset()
 
     def on_imu(self, s: ImuSample) -> None:
         self.wrist.update(s)
+        c = self.cfg.lying_still
+        t = s.t_est if s.t_est is not None else s.t_pc
+        moving = (self.wrist.gyro_mag >= c.still_gyro_dps
+                  or abs(self.wrist.accel_mag - 9.80665) >= c.still_accel_dev_ms2)
+        if moving or not self._wrist_seen:
+            self._wrist_last_move_t = t
+        self._wrist_seen = True
 
     def on_radar(self, f: RadarFrame) -> None:
         self.radar.update(f)
+        h = self.radar.height
+        if h is None:
+            return          # 人静止时 Tracking 固件不出点：保持上一次的判断
+        c = self.cfg.lying_still
+        t = f.t_est if f.t_est is not None else f.t_pc
+        if h >= c.upright_m:
+            self._last_upright_t, self.lying_since = t, None
+        elif (h <= c.lying_m and self.lying_since is None and self._last_upright_t is not None
+              and t - self._last_upright_t <= c.drop_s):
+            self.lying_since = t
 
     def _set(self, state: SystemState, reason: str, out: list) -> None:
         if state is not self.state:
@@ -63,6 +94,19 @@ class FusionStateMachine:
                 return out
         if not sources_fresh:
             self._set(S.FAULT, fault_reason or "stale data", out)
+            return out
+
+        c = self.cfg.lying_still
+        still = self.wrist_still_s(now)
+        if (c.enabled and self.lying_since is not None and now - self.lying_since >= c.still_s
+                and still is not None and still >= c.still_s):
+            self.trigger_detail = {
+                "rule": "lying_still_after_drop",
+                "validated": False,
+                "lying_since_t": self.lying_since,
+                "wrist_still_s": round(still, 1),
+            }
+            self._set(S.TRIGGERED, f"lying low and wristband still for {c.still_s:.0f} s after a drop", out)
             return out
 
         wc = self.wrist.candidate(now)
@@ -94,4 +138,5 @@ class FusionStateMachine:
             "radar": {"height": r(self.radar.height), "height_drop": r(self.radar.height_drop),
                       "in_zone": self.radar.in_zone, "has_height": self.radar.has_height,
                       "n_points": self.radar.n_points, "points_unusable": self.radar.points_unusable},
+            "lying_still": {"lying": self.lying_since is not None},
         }

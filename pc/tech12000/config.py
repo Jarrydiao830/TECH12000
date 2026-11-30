@@ -91,12 +91,24 @@ class RadarRuleCfg(_M):
     points: RadarPointsCfg = RadarPointsCfg()
 
 
+class LyingStillCfg(_M):
+    """倒地后长时间不动：雷达高度从直立降到低位后，手环持续静止 still_s 秒即触发（不需要冲击）。"""
+    enabled: bool = False          # 未验证，默认关闭
+    upright_m: float = 1.0          # 雷达高度 ≥ 此值视为直立；也用来清除"倒地"标记
+    lying_m: float = 0.6            # 雷达高度 ≤ 此值视为低位（躺/深蹲）
+    drop_s: float = 5.0             # 从最后一次直立到低位不超过这么久，才算"倒下"（排除人走出视场）
+    still_s: float = 20.0           # 倒下后手环连续静止这么久则触发
+    still_gyro_dps: float = 30.0    # 手环 |w| 低于此值视为静止
+    still_accel_dev_ms2: float = 2.0  # 且 | |a| − g | 低于此值
+
+
 class FusionCfg(_M):
     init_settle_s: float = 1.0
     suspect_timeout_s: float = 3.0
     coincidence_s: float = 1.0
     wrist: WristCfg = WristCfg()
     radar: RadarRuleCfg = RadarRuleCfg()
+    lying_still: LyingStillCfg = LyingStillCfg()
 
 
 class ServerCfg(_M):

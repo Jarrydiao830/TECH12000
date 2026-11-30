@@ -53,6 +53,18 @@ fusion:
     impact_accel_ms2: 25.0
     freefall_accel_ms2: 0.0   # 0 = 不用失重判据：甩手就能低到 1 m/s²，区分不了
     gyro_dps: 350.0
+  # 倒地后长时间不动（不需要冲击，补慢倒/轻倒）：雷达高度从直立(≥upright_m)在 drop_s 内降到低位(≤lying_m)，
+  # 之后手环连续静止 still_s 秒即触发。雷达人静止时不出点，保持上一次判断；回到直立高度则清除。
+  # 已知局限：深蹲（雷达 ~0.5 m）且手腕完全不动 still_s 秒也会触发。
+  # 默认关闭：回放误报 4 次（人低下去后离开视野或坐着，手环不动），且未实测过正确触发。
+  lying_still:
+    enabled: false
+    upright_m: 1.0
+    lying_m: 0.6
+    drop_s: 5.0
+    still_s: 20.0             # 占位值：越短越快报警、越容易误报
+    still_gyro_dps: 30.0      # 摔后静止实测 |w| 2–25 °/s
+    still_accel_dev_ms2: 2.0
   radar:
     window_s: 1.0
     height_drop_m: 0.8        # 2026-11-30 下倾 20° 实测：站 ~1.4 m，蹲低 ~0.5，躺 ~0.38；蹲低也会超过，靠手环区分

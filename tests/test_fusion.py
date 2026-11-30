@@ -184,3 +184,71 @@ def test_implausible_height_estimate_is_dropped():
     rf = _radar_features(height_axis="z", height_offset_m=1.45, min_points=1, percentile=1.0, max_height_m=2.2)
     assert rf.target_from_points([(0.0, 1.5, 2.0, 0.0, 20.0)]) is None     # 估计 3.45 m
     assert rf.target_from_points([(0.0, 1.5, 0.1, 0.0, 20.0)]).z == pytest.approx(1.55)
+
+
+def _lying_rig():
+    from tech12000.config import FusionCfg
+    from tech12000.fusion.state_machine import FusionStateMachine
+    from tech12000.models import ImuSample, RadarFrame, RadarTarget
+    cfg = FusionCfg()
+    cfg.lying_still.enabled = True
+    fsm = FusionStateMachine(cfg)
+    n = {"seq": 0}
+
+    def feed(t0, t1, height, wrist_gyro=2.0):
+        """t0..t1 秒：手环 100 Hz、雷达 20 Hz；height=None 表示雷达没有点（人静止或离开）。"""
+        t = t0
+        while t < t1:
+            n["seq"] += 1
+            fsm.on_imu(ImuSample(device_id="w", session_id=1, seq=n["seq"], accel=(0.0, 0.0, 9.81),
+                                 gyro=(wrist_gyro, 0.0, 0.0), t_pc=t, t_wall=t))
+            if n["seq"] % 5 == 0:
+                tg = [] if height is None else [RadarTarget(x=0.0, y=1.5, z=height)]
+                fsm.on_radar(RadarFrame(seq=n["seq"], t_pc=t, t_wall=t, targets=tg))
+            if n["seq"] % 10 == 0:
+                fsm.step(t, sources_fresh=True, settled=True)
+            t += 0.01
+    return fsm, feed
+
+
+def test_lying_still_after_drop_triggers_without_impact():
+    fsm, feed = _lying_rig()
+    feed(0, 3, 1.4, wrist_gyro=80)       # 站着、手在动
+    feed(3, 4, 0.4, wrist_gyro=80)       # 慢慢倒下到低位
+    feed(4, 15, None)                    # 躺着不动：雷达没点，手环静止
+    assert fsm.state is not S.TRIGGERED  # 不足 still_s
+    feed(15, 25, None)
+    assert fsm.state is S.TRIGGERED
+    assert fsm.trigger_detail["rule"] == "lying_still_after_drop"
+
+
+def test_walking_out_of_view_with_still_wrist_does_not_trigger():
+    fsm, feed = _lying_rig()
+    feed(0, 3, 1.4, wrist_gyro=80)
+    feed(3, 40, None)                    # 人离开，手环放下不动
+    assert fsm.state is S.READY
+
+
+def test_getting_up_clears_lying():
+    fsm, feed = _lying_rig()
+    feed(0, 3, 1.4, wrist_gyro=80)
+    feed(3, 4, 0.4, wrist_gyro=80)
+    feed(4, 10, None)
+    feed(10, 11, 1.3, wrist_gyro=80)     # 起身
+    feed(11, 40, None)
+    assert fsm.state is S.READY
+
+
+def test_wrist_motion_restarts_still_timer():
+    fsm, feed = _lying_rig()
+    feed(0, 3, 1.4, wrist_gyro=80)
+    feed(3, 4, 0.4, wrist_gyro=80)
+    for k in range(4, 40, 10):           # 躺着但手每 10 s 动一下
+        feed(k, k + 9.5, None)
+        feed(k + 9.5, k + 10, None, wrist_gyro=100)
+    assert fsm.state is S.READY
+
+
+def test_lying_still_is_off_by_default():
+    from tech12000.config import FusionCfg
+    assert FusionCfg().lying_still.enabled is False
