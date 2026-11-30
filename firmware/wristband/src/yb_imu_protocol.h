@@ -15,6 +15,7 @@ namespace ybimu {
 
 constexpr uint8_t HEAD1 = 0x7E, HEAD2 = 0x23;
 constexpr uint8_t FUNC_RAW = 0x04, FUNC_SET_RATE = 0x60;
+constexpr uint8_t FUNC_VERSION = 0x01, FUNC_REQUEST = 0x80;
 constexpr uint8_t RAW_LEN = 0x17;
 constexpr uint8_t MAX_LEN = 40;          // 与厂家库 _RX_MAX_LEN 一致
 constexpr float ACCEL_G_PER_LSB = 16.0f / 32767.0f;
@@ -40,9 +41,19 @@ inline size_t build_set_rate(uint8_t hz, uint8_t *out) {
   return 7;
 }
 
+// 组"请求版本号"命令（7E 23 07 80 01 00 sum），out 至少 7 字节。模块会回一帧 FUNC 0x01，
+// 用来确认 XIAO TX -> IMU RX 这条线是通的（设置频率命令没有应答，无法确认）。
+inline size_t build_version_request(uint8_t *out) {
+  out[0] = HEAD1; out[1] = HEAD2; out[2] = 7; out[3] = FUNC_REQUEST; out[4] = FUNC_VERSION; out[5] = 0;
+  out[6] = checksum(out, 6);
+  return 7;
+}
+
 class Parser {
  public:
   uint32_t frames = 0, checksum_errors = 0, other_frames = 0, resyncs = 0;
+  uint32_t version_replies = 0;
+  uint8_t version[3] = {0, 0, 0};
 
   // 逐字节输入。解析出一帧 0x04 原始数据时返回 true 并填写 out。
   bool push(uint8_t b, Raw &out) {
@@ -65,6 +76,10 @@ class Parser {
         n_ = 0;
         if (checksum(buf_, len - 1) != buf_[len - 1]) { checksum_errors++; return false; }
         frames++;
+        if (buf_[3] == FUNC_VERSION && len >= 8) {
+          version_replies++;
+          for (int i = 0; i < 3; i++) version[i] = buf_[4 + i];
+        }
         if (buf_[3] != FUNC_RAW || len != RAW_LEN) { other_frames++; return false; }
         const uint8_t *d = &buf_[4];
         for (int i = 0; i < 3; i++) {

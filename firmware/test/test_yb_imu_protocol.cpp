@@ -24,6 +24,17 @@ int main() {
   assert(build_set_rate(100, cmd) == 7 && cmd[3] == 0x60 && cmd[4] == 100 && cmd[5] == 0x5F);
   assert(cmd[6] == checksum(cmd, 6));
   assert(build_set_rate(5, cmd) == 0 && build_set_rate(101, cmd) == 0);
+  // 版本号请求与协议表示例逐字节一致
+  assert(build_version_request(cmd) == 7);
+  for (int i = 0; i < 6; i++) assert(cmd[i] == ver[i]);
+  assert(cmd[6] == 0x29);
+  {  // 版本号回复（FUNC 0x01，3 字节版本）被记录，不当作原始数据
+    std::vector<uint8_t> vr = {HEAD1, HEAD2, 0x08, FUNC_VERSION, 1, 0, 0};
+    vr.push_back(checksum(vr.data(), vr.size()));
+    Parser pv; Raw rv; int n = 0;
+    for (uint8_t b : vr) if (pv.push(b, rv)) n++;
+    assert(n == 0 && pv.version_replies == 1 && pv.version[0] == 1 && pv.version[1] == 0 && pv.other_frames == 1);
+  }
 
   // 1 g 在 z 轴：raw = 32767/16 ≈ 2048；陀螺 x = -32767 -> -2000 °/s
   const int16_t v[9] = {0, 0, 2048, -32767, 0, 100, 1, 2, 3};
