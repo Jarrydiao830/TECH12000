@@ -15,6 +15,9 @@ static uint32_t g_send_fail = 0;
 
 void setup() {
   Serial.begin(115200);  // 仅调试用
+  // XIAO 的 Serial 是芯片原生 USB。插着电脑但没有程序打开该串口时，写日志会阻塞到超时，
+  // 主循环因此每次打印卡住数秒、IMU 数据断续（2026-11-29 实测）。设为不等待：没人读就丢日志。
+  Serial.setTxTimeoutMs(0);
   WiFi.mode(WIFI_STA);
   esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
 
