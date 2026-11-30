@@ -62,6 +62,7 @@ class RadarFeatures:
     def __init__(self, cfg: RadarRuleCfg):
         self.cfg = cfg
         self._buf: deque[tuple[float, float]] = deque()  # (t, z)
+        self._pts: deque[tuple[float, list]] = deque()   # (t, 点云)，按 points.pool_s 合并估计高度
         self.height: Optional[float] = None
         self.height_drop: Optional[float] = None
         self.in_zone: Optional[bool] = None
@@ -71,6 +72,7 @@ class RadarFeatures:
 
     def reset(self) -> None:
         self._buf.clear()
+        self._pts.clear()
         self.height = self.height_drop = self.in_zone = None
 
     def _in_zone(self, tg: RadarTarget) -> bool:
@@ -87,7 +89,16 @@ class RadarFeatures:
         targets = f.targets
         if not targets and f.points is not None:
             self.n_points = len(f.points)
-            pt = self.target_from_points(f.points)
+            pool = self.cfg.points.pool_s
+            if pool > 0:
+                # 单帧点少、离群点多，高度跳动可达数米（2026-11-30 实测）；合并最近 pool_s 秒的点再估计
+                self._pts.append((t, f.points))
+                while self._pts and self._pts[0][0] <= t - pool:
+                    self._pts.popleft()
+                pts = [p for _, ps in self._pts for p in ps]
+            else:
+                pts = f.points
+            pt = self.target_from_points(pts)
             targets = [pt] if pt is not None else []
         # 第一版单人监测：取区域内第一个带高度的目标
         tg = next((x for x in targets if x.z is not None and self._in_zone(x)), None)
@@ -107,13 +118,22 @@ class RadarFeatures:
             return None
         self.points_unusable = None
         pts = [p for p in points if pc.min_snr_db is None or p[4] >= pc.min_snr_db]
-        if len(pts) < pc.min_points:
-            return None
         ax = "xyz".index(pc.height_axis)
-        hs = sorted(pc.height_offset_m + pc.height_sign * p[ax] for p in pts)
+        if pc.tilt_deg:
+            # 俯倾安装：把雷达系 (y 前, z 上) 绕 x 轴转回水平；y 输出为水平前向距离，供区域判断用。
+            c, s = math.cos(math.radians(pc.tilt_deg)), math.sin(math.radians(pc.tilt_deg))
+            w = [(p[0], p[1] * c + pc.height_sign * p[2] * s,
+                  pc.height_offset_m + pc.height_sign * p[2] * c - p[1] * s) for p in pts]
+        else:
+            w = [(p[0], p[1], pc.height_offset_m + pc.height_sign * p[ax]) for p in pts]
+        # 先按监测区域筛点：区域外的移动物体（如 3D 打印机）不参与高度估计
+        w = [q for q in w if self._in_zone(RadarTarget(x=q[0], y=q[1], z=q[2]))]
+        if len(w) < pc.min_points:
+            return None
+        hs = sorted(q[2] for q in w)
         h = hs[min(len(hs) - 1, int(pc.percentile * (len(hs) - 1) + 0.5))]
-        xs, ys = sorted(p[0] for p in pts), sorted(p[1] for p in pts)
-        mid = len(pts) // 2
+        xs, ys = sorted(q[0] for q in w), sorted(q[1] for q in w)
+        mid = len(w) // 2
         return RadarTarget(x=xs[mid], y=ys[mid], z=h)
 
     def _trim(self, now: float) -> None:

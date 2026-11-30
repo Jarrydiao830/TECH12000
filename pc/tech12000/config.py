@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class _M(BaseModel):
@@ -65,9 +65,19 @@ class RadarPointsCfg(_M):
     height_axis: Optional[Literal["x", "y", "z"]] = None   # 雷达坐标系里哪根轴是竖直方向；null = 不估计高度
     height_sign: Literal[1, -1] = 1                        # 该轴正方向朝上为 1，朝下为 -1
     height_offset_m: float = 0.0                           # 雷达安装高度：高度 = offset + sign * 轴坐标
-    min_points: int = 3                                    # 一帧至少这么多点才估计
+    # 雷达向下俯倾的角度（度，绕 x 轴；向下为正）。非 0 时要求 height_axis=z（y 朝前、z 朝上）：
+    #   高度 = offset + sign*(z·cosθ) − y·sinθ，水平前向距离 = y·cosθ + sign*z·sinθ
+    tilt_deg: float = 0.0
+    pool_s: float = 0.0                                    # 合并最近这么多秒的点再估计；0 = 只用当前帧
+    min_points: int = 3                                    # 参与估计的点（区域内）至少这么多才估计
     percentile: float = 0.9                                # 取高度分位数（抗离群点）
     min_snr_db: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _tilt_needs_z(self):
+        if self.tilt_deg and self.height_axis != "z":
+            raise ValueError("fusion.radar.points.tilt_deg requires height_axis: z (y forward, z up)")
+        return self
 
 
 class RadarRuleCfg(_M):

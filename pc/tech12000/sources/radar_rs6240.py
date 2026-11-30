@@ -121,4 +121,10 @@ class Rs6240Radar:
                                       device_frame=pc.frame_idx, cloud_kind=pc.kind))
 
     def status(self, now_pc: float) -> dict:
-        return self.decoder.stats()
+        # 界面按 connected / detail 渲染设备行；解码统计本身没有连接状态，跟随雷达串口。
+        s = self.decoder.stats()
+        h, c3 = s["hif"], s["c3"]
+        s["connected"] = self.sink.monitors[self.name].connected
+        s["detail"] = (f"HIF frames {h['frames']} · Check32 fail {h['check32_fail']} · "
+                       f"clouds {c3['frames']} · dropped {c3['dropped']}")
+        return s

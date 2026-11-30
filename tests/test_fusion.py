@@ -123,3 +123,58 @@ def test_each_simulated_fall_type_triggers_and_ends_lying(rig, kind):
     assert snap["complete"] and snap["scenario"] == LABELS[kind]
     head = lambda js: next(z for n, x, y, z in js if n == "head")
     assert head(snap["joints_after"]) < 0.4
+
+
+def _radar_features(**points):
+    from tech12000.config import RadarPointsCfg, RadarRuleCfg
+    from tech12000.fusion.features import RadarFeatures
+    return RadarFeatures(RadarRuleCfg(points=RadarPointsCfg(**points)))
+
+
+def test_point_height_flat_mount():
+    rf = _radar_features(height_axis="z", height_offset_m=1.45, min_points=1, percentile=1.0)
+    tg = rf.target_from_points([(0.0, 2.0, 0.2, 0.0, 20.0)])
+    assert tg.z == pytest.approx(1.65)
+    assert tg.y == pytest.approx(2.0)
+
+
+def test_point_height_tilted_mount_is_distance_independent():
+    import math
+    th = math.radians(20)
+    rf = _radar_features(height_axis="z", height_offset_m=1.45, tilt_deg=20, min_points=1, percentile=1.0)
+    for d in (1.0, 2.0, 3.0):                 # 头顶 1.65 m、水平距离 d，转到俯倾 20° 的雷达系
+        up, fwd = 0.2, d
+        y = fwd * math.cos(th) - up * math.sin(th)
+        z = fwd * math.sin(th) + up * math.cos(th)
+        tg = rf.target_from_points([(0.0, y, z, 0.0, 20.0)])
+        assert tg.z == pytest.approx(1.65)
+        assert tg.y == pytest.approx(d)
+
+
+def test_tilt_requires_z_axis():
+    from tech12000.config import RadarPointsCfg
+    with pytest.raises(ValueError):
+        RadarPointsCfg(height_axis="y", tilt_deg=20)
+
+
+def test_points_outside_zone_are_ignored():
+    from tech12000.config import RadarPointsCfg, RadarRuleCfg, ZoneCfg
+    from tech12000.fusion.features import RadarFeatures
+    rf = RadarFeatures(RadarRuleCfg(zone=ZoneCfg(x=(-0.5, 0.5), y=(0.5, 2.4)),
+                                    points=RadarPointsCfg(height_axis="z", height_offset_m=1.45,
+                                                          min_points=1, percentile=1.0)))
+    person, printer = (0.0, 1.5, -0.1, 0.0, 20.0), (-1.0, 2.7, 1.0, 0.0, 20.0)
+    tg = rf.target_from_points([person, printer])
+    assert tg.z == pytest.approx(1.35) and tg.x == 0.0
+    assert rf.target_from_points([printer]) is None
+
+
+def test_points_pooled_over_window():
+    from tech12000.models import RadarFrame
+    rf = _radar_features(height_axis="z", height_offset_m=1.45, pool_s=0.5, min_points=4, percentile=1.0)
+    p = (0.0, 1.5, 0.0, 0.0, 20.0)
+    for i, t in enumerate((0.0, 0.1, 0.2)):          # 每帧 1 个点，单帧不够，合并 0.5 s 后够了
+        rf.update(RadarFrame(seq=i, t_pc=t, t_wall=t, points=[p, p] if t == 0.2 else [p]))
+    assert rf.height == pytest.approx(1.45)
+    rf.update(RadarFrame(seq=9, t_pc=1.0, t_wall=1.0, points=[p]))  # 旧帧已出窗
+    assert rf.height is None
