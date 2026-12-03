@@ -21,7 +21,7 @@
 - IMU 板焊盘：RX、TX、GND、5V；SDA、SCL、GND、3V3。USB-C 经板上 USB 转串口芯片，仅调试用。板上印有坐标轴（X 朝上、Y 朝左、Z 垂直板面向外）。
 - 用户确认 IMU 可 3.3 V 供电。
 - 手环接线：IMU TX→XIAO D7(GPIO44)，IMU RX→XIAO D6(GPIO43)，GND→GND，IMU 3V3→XIAO 3V3；电池+ → SS12D10 开关 → XIAO BAT+，电池− → BAT−。
-- 仍待文档确认：IMU 串口波特率、帧协议、串口电平。
+- 2026-11-29 上板确认：IMU 串口 115200、亚博 `7E 23` 帧协议、3.3 V 电平均正常，整链路 100 Hz 跑通。XIAO 无法向 IMU 发命令（排针 RX 被板上 USB 芯片拉高），输出频率和校准需用 IMU 自己的 USB 设置，详见 `open_items.md`。
 
 ## 3. 厂家资料现状
 

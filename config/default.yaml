@@ -47,12 +47,27 @@ fusion:
   coincidence_s: 1.0          # 手环候选与雷达候选的最大时间差
   wrist:
     window_s: 0.6
-    impact_accel_ms2: 25.0    # 占位值，未标定
-    freefall_accel_ms2: 4.0   # 占位值，未标定
-    gyro_dps: 200.0           # 占位值，未标定
+    # 2026-11-30 实测（手环戴腕上）：日常动作 |a| 最高 54、最低 1.0 m/s²，|w| 最高 1543 °/s；
+    # 摔到垫子共 12 次：|a| 26–81 m/s²、|w| 367–1798 °/s，慢倒/坐滑冲击最低（26–37）。
+    # 单靠手环分不开拍桌子与摔倒，靠与雷达吻合；回放日常动作不触发，12 次摔倒全触发。
+    impact_accel_ms2: 25.0
+    freefall_accel_ms2: 0.0   # 0 = 不用失重判据：甩手就能低到 1 m/s²，区分不了
+    gyro_dps: 350.0
+  # 倒地后长时间不动（不需要冲击，补慢倒/轻倒）：雷达高度从直立(≥upright_m)在 drop_s 内降到低位(≤lying_m)，
+  # 之后手环连续静止 still_s 秒即触发。雷达人静止时不出点，保持上一次判断；回到直立高度则清除。
+  # 已知局限：深蹲（雷达 ~0.5 m）且手腕完全不动 still_s 秒也会触发。
+  # 默认关闭：回放误报 4 次（人低下去后离开视野或坐着，手环不动），且未实测过正确触发。
+  lying_still:
+    enabled: false
+    upright_m: 1.0
+    lying_m: 0.6
+    drop_s: 5.0
+    still_s: 20.0             # 占位值：越短越快报警、越容易误报
+    still_gyro_dps: 30.0      # 摔后静止实测 |w| 2–25 °/s
+    still_accel_dev_ms2: 2.0
   radar:
     window_s: 1.0
-    height_drop_m: 0.5        # 占位值，未标定
+    height_drop_m: 0.8        # 2026-11-30 下倾 20° 实测：站 ~1.4 m，蹲低 ~0.5，躺 ~0.38；蹲低也会超过，靠手环区分
     min_track_frames: 5
     # 监测/保护区域（雷达坐标系，单位m）；null 表示不限制。坐标定义待SDK文档确认
     zone: null                # 例如 {x: [-1.0, 1.0], y: [0.3, 2.5]}
@@ -61,9 +76,12 @@ fusion:
       height_axis: null       # 雷达坐标系的竖直轴 x|y|z，安装后用 radar-probe 实测确定
       height_sign: 1          # 该轴正方向朝上为 1，朝下为 -1
       height_offset_m: 0.0    # 雷达安装高度（m）
-      min_points: 3
+      tilt_deg: 0.0           # 雷达向下俯倾角（度）；非 0 时 height_axis 须为 z
+      pool_s: 0.5             # 合并最近 0.5 s 的点再估计高度（单帧太噪，2026-11-30 实测）
+      min_points: 20          # 合并后区域内少于这么多点则不估计
       percentile: 0.9
       min_snr_db: null
+      max_height_m: 2.2       # 估计高度超过此值当离群丢弃（浴室实测有 2.9–3.5 m 尖峰导致误报）
 
 server:
   # 操作员界面：只监听本机回环地址，含使能/复位等控制

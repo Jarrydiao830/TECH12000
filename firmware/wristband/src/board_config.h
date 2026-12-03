@@ -6,7 +6,7 @@
 #define ESPNOW_CHANNEL 1
 // 固定端接收板的 MAC（接收板启动时会在串口打印）。
 // 联调初期可用广播地址；确定后改成接收板的实际 MAC。
-#define RECEIVER_MAC {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+#define RECEIVER_MAC {0x3C, 0x0D, 0x0D, 0x8E, 0x42, 0x18}   // 接收板实测 MAC，2026-11-29
 
 // ---- IMU UART（IMU_SIM 构建不需要）----
 // 接线（本项目的选择，按此接线即可；要换引脚改这里）：
